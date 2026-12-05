@@ -2867,6 +2867,9 @@ namespace {
 bool IsSupportedRuntime(const SKSE::QueryInterface* skse) noexcept {
     if (!skse || skse->IsEditor()) return false;
     const auto runtime = skse->RuntimeVersion();
+#if defined(ENABLE_SKYRIM_VR)
+    if (runtime == REL::Version{1, 4, 15, 0}) return true;
+#endif
     return runtime[0] == 1 && runtime[1] >= 5;
 }
 }
@@ -2891,12 +2894,12 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* skse) {
     spdlog::info("TMS NSFW Scene Tilt v{} | Skyrim {} | SKSE {} | NG=12.1.0 | Logging {}",
         TMS::PluginInfo::kVersion.string(), ver.string(),
         REL::Version::unpack(skse->SKSEVersion()).string(), LogLevelName(configuredLogLevel.load()));
-    if (ver != skse->RuntimeVersion() || (!REL::Module::IsSE() && !REL::Module::IsAE())) {
+    if (ver != skse->RuntimeVersion() || (!REL::Module::IsSE() && !REL::Module::IsAE() && !REL::Module::IsVR())) {
         spdlog::error("[Runtime] Unsupported or mismatched executable/SKSE runtime; refusing to load.");
         return false;
     }
     spdlog::info("[Runtime] kind={}",
-        REL::Module::IsAE() ? "AE" : "SE");
+        REL::Module::IsVR() ? "VR" : REL::Module::IsAE() ? "AE" : "SE");
     const auto oldNSTEnabled=::GetPrivateProfileIntW(L"Terrain",L"EnableAuto",1,ini.c_str());
     autoTerrainEnabled.store(::GetPrivateProfileIntW(L"General",L"EnableNST",oldNSTEnabled,ini.c_str())!=0);
     sexLabMaxStartAgeMs.store(std::clamp(static_cast<int>(::GetPrivateProfileIntW(L"SexLab",L"MaxStartAgeMs",1800,ini.c_str())),300,5000));

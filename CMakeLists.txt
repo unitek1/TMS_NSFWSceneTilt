@@ -3,6 +3,8 @@
 # See ADDITIONAL_TERMS.md and THIRD_PARTY_NOTICES.md.
 cmake_minimum_required(VERSION 3.24)
 
+option(TMS_ENABLE_VR "Build with VR-capable CommonLibSSE-NG from source" OFF)
+set(TMS_VR_COMMONLIB_SOURCE "" CACHE PATH "Matching CommonLibSSE-NG source including OpenVR")
 include(cmake/TMSModernCommonLib.cmake)
 tms_check_modern_paths()
 project(TMS_NSFWSceneTilt VERSION 3.0.1 LANGUAGES CXX)
