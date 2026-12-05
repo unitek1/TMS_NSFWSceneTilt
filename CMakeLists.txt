@@ -40,4 +40,4 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX 
 target_compile_options(${PROJECT_NAME} PRIVATE /W4 /permissive- /Zc:preprocessor /utf-8)
 
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/modern-target-audit.txt" CONTENT
-    "Configuration=$<CONFIG>\nCommonLibImported=TRUE\nCommonLib=$<TARGET_FILE:CommonLibSSE>\nDefinitions=$<TARGET_PROPERTY:CommonLibSSE,INTERFACE_COMPILE_DEFINITIONS>\nIncludes=$<TARGET_PROPERTY:CommonLibSSE,INTERFACE_INCLUDE_DIRECTORIES>\nLinkLibraries=$<TARGET_PROPERTY:CommonLibSSE,INTERFACE_LINK_LIBRARIES>\n")
+    "Configuration=$<CONFIG>\nCommonLibImported=$<TARGET_PROPERTY:CommonLibSSE,IMPORTED>\nCommonLib=$<TARGET_FILE:CommonLibSSE>\nDefinitions=$<TARGET_PROPERTY:CommonLibSSE,INTERFACE_COMPILE_DEFINITIONS>\nIncludes=$<TARGET_PROPERTY:CommonLibSSE,INTERFACE_INCLUDE_DIRECTORIES>\nLinkLibraries=$<TARGET_PROPERTY:CommonLibSSE,INTERFACE_LINK_LIBRARIES>\n")
