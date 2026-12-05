@@ -2864,10 +2864,14 @@ SKSE_PLUGIN_VERSION = []() constexpr {
 }();
 
 namespace {
+REL::Version NormalizedRuntimeVersion(const SKSE::QueryInterface* skse) noexcept {
+    const auto runtime = skse->RuntimeVersion();
+    return runtime == REL::Version{1, 4, 15, 1} ? SKSE::RUNTIME_VR_1_4_15 : runtime;
+}
 bool IsSupportedRuntime(const SKSE::QueryInterface* skse) noexcept {
     if (!skse || skse->IsEditor()) return false;
-    const auto runtime = skse->RuntimeVersion();
-    if (runtime == REL::Version{1, 4, 15, 0}) return true;
+    const auto runtime = NormalizedRuntimeVersion(skse);
+    if (runtime == SKSE::RUNTIME_VR_1_4_15) return true;
     return runtime[0] == 1 && runtime[1] >= 5;
 }
 }
@@ -2892,12 +2896,12 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* skse) {
     spdlog::info("TMS NSFW Scene Tilt v{} | Skyrim {} | SKSE {} | NG=12.1.0 | Logging {}",
         TMS::PluginInfo::kVersion.string(), ver.string(),
         REL::Version::unpack(skse->SKSEVersion()).string(), LogLevelName(configuredLogLevel.load()));
-    if (ver != skse->RuntimeVersion() || (!REL::Module::IsSE() && !REL::Module::IsAE() && !REL::Module::IsVR())) {
+    if (ver != NormalizedRuntimeVersion(skse) || (!REL::Module::IsSE() && !REL::Module::IsAE() && !REL::Module::IsVR())) {
         spdlog::error("[Runtime] Unsupported or mismatched executable/SKSE runtime; refusing to load.");
         return false;
     }
-    spdlog::info("[Runtime] kind={}",
-        REL::Module::IsVR() ? "VR" : REL::Module::IsAE() ? "AE" : "SE");
+    spdlog::info("[Runtime] kind={} executable={} skse={}",
+        REL::Module::IsVR() ? "VR" : REL::Module::IsAE() ? "AE" : "SE", ver.string(), skse->RuntimeVersion().string());
     const auto oldNSTEnabled=::GetPrivateProfileIntW(L"Terrain",L"EnableAuto",1,ini.c_str());
     autoTerrainEnabled.store(::GetPrivateProfileIntW(L"General",L"EnableNST",oldNSTEnabled,ini.c_str())!=0);
     sexLabMaxStartAgeMs.store(std::clamp(static_cast<int>(::GetPrivateProfileIntW(L"SexLab",L"MaxStartAgeMs",1800,ini.c_str())),300,5000));
