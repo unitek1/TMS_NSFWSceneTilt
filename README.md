@@ -12,7 +12,7 @@ An SKSE plugin for terrain-aware actor alignment.
 
 - Tested on Steam Skyrim 1.6.1170 and 1.7.104 with the 2.0.1 migration build.
 - Steam 1.5.97 and GOG 1.6.1179: compatibility targets, not yet tested.
-- VR is not supported.
+- This branch builds SE/AE/VR and allows Skyrim VR 1.4.15 to load. VR scene behavior has not yet been validated; upstream terrain and restoration logic is unchanged.
 - No fixed SKSE version or minimum SKSE version is declared by the plugin.
 
 ## Source and license

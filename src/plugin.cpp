@@ -2867,9 +2867,7 @@ namespace {
 bool IsSupportedRuntime(const SKSE::QueryInterface* skse) noexcept {
     if (!skse || skse->IsEditor()) return false;
     const auto runtime = skse->RuntimeVersion();
-#if defined(ENABLE_SKYRIM_VR)
     if (runtime == REL::Version{1, 4, 15, 0}) return true;
-#endif
     return runtime[0] == 1 && runtime[1] >= 5;
 }
 }

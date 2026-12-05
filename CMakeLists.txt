@@ -3,10 +3,8 @@
 # See ADDITIONAL_TERMS.md and THIRD_PARTY_NOTICES.md.
 cmake_minimum_required(VERSION 3.24)
 
-option(TMS_ENABLE_VR "Build with VR-capable CommonLibSSE-NG from source" OFF)
-set(TMS_VR_COMMONLIB_SOURCE "" CACHE PATH "Matching CommonLibSSE-NG source including OpenVR")
+set(COMMONLIBSSE_SOURCE_DIR "$ENV{COMMONLIBSSE_SOURCE_DIR}" CACHE PATH "CommonLibSSE-NG source including OpenVR")
 include(cmake/TMSModernCommonLib.cmake)
-tms_check_modern_paths()
 project(TMS_NSFWSceneTilt VERSION 3.0.1 LANGUAGES CXX)
 set(TMS_AUTHOR "cashboxs")
 
@@ -14,7 +12,7 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
-tms_import_commonlib()
+tms_add_commonlib()
 
 configure_file(src/PluginInfo.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/PluginInfo.h" @ONLY)
 
