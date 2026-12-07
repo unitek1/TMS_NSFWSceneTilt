@@ -5,7 +5,7 @@ An SKSE plugin that applies a shared terrain-aligned tilt to participating actor
 ## Requirements and compatibility
 
 - Matching SKSE and Address Library for SKSE Plugins.
-- Windows x64, Skyrim SE/AE. Version 4.0.1 was jointly tested with the experimental OAA integration on 1.6.1170. SE 1.5.97, newer runtimes and GOG require release-specific testing; VR is not supported.
+- Windows x64, Skyrim SE/AE. Version 4.0.1 was jointly tested with the experimental OAA integration on 1.6.1170. SE 1.5.97, newer runtimes and GOG require release-specific testing; experimental VR 1.4.15 builds are available through the NG source preset in [BUILD.md](BUILD.md), with in-game validation still required.
 - Install `TMS_NSFWSceneTilt.dll` in `Data/SKSE/Plugins/`.
 
 See [API.md] for optional third-party integration.

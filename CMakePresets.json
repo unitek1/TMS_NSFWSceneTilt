@@ -58,6 +58,21 @@
       }
     },
     {
+      "name": "ng-release",
+      "displayName": "NG Release (SE/AE/VR, source-built CommonLib)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/ng-release",
+      "architecture": { "value": "x64", "strategy": "external" },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_CXX_COMPILER": "cl.exe",
+        "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static-md",
+        "VCPKG_HOST_TRIPLET": "x64-windows",
+        "COMMONLIBSSE_SOURCE_DIR": "$env{COMMONLIBSSE_SOURCE_DIR}"
+      }
+    },
+    {
       "name": "debug",
       "inherits": "base",
       "cacheVariables": {
@@ -76,6 +91,11 @@
     }
   ],
   "buildPresets": [
+    {
+      "name": "ng-release",
+      "configurePreset": "ng-release",
+      "jobs": 8
+    },
     {
       "name": "debug",
       "configurePreset": "debug",

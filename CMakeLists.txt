@@ -3,8 +3,11 @@
 # See ADDITIONAL_TERMS.md and THIRD_PARTY_NOTICES.md.
 cmake_minimum_required(VERSION 3.24)
 
+set(COMMONLIBSSE_SOURCE_DIR "$ENV{COMMONLIBSSE_SOURCE_DIR}" CACHE PATH "CommonLibSSE-NG source with OpenVR initialized")
 include(cmake/TMSModernCommonLib.cmake)
-tms_check_modern_paths()
+if(NOT COMMONLIBSSE_SOURCE_DIR)
+    tms_check_modern_paths()
+endif()
 project(TMS_NSFWSceneTilt VERSION 4.0.1 LANGUAGES C CXX RC)
 set(TMS_AUTHOR "cashboxs")
 
@@ -12,7 +15,21 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
-tms_import_commonlib()
+if(COMMONLIBSSE_SOURCE_DIR)
+    if(NOT EXISTS "${COMMONLIBSSE_SOURCE_DIR}/CMakeLists.txt" OR
+       NOT EXISTS "${COMMONLIBSSE_SOURCE_DIR}/extern/openvr/headers/openvr.h")
+        message(FATAL_ERROR "COMMONLIBSSE_SOURCE_DIR must contain CommonLibSSE-NG and its OpenVR submodule.")
+    endif()
+    foreach(runtime IN ITEMS SE AE VR)
+        set(ENABLE_SKYRIM_${runtime} ON CACHE BOOL "" FORCE)
+    endforeach()
+    set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(COMMONLIB_PREBUILT OFF CACHE BOOL "" FORCE)
+    set(COMMONLIB_PREBUILT_DIR "" CACHE PATH "" FORCE)
+    add_subdirectory("${COMMONLIBSSE_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/CommonLibSSE")
+else()
+    tms_import_commonlib()
+endif()
 
 configure_file(src/PluginInfo.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/PluginInfo.h" @ONLY)
 
@@ -42,4 +59,4 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE NST_STAGE_BUILD WIN32_LEAN_AN
 target_compile_options(${PROJECT_NAME} PRIVATE /W4 /permissive- /Zc:preprocessor /utf-8)
 
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/modern-target-audit.txt" CONTENT
-    "Configuration=$<CONFIG>\nCommonLibImported=TRUE\nCommonLib=$<TARGET_FILE:CommonLibSSE>\nDefinitions=$<TARGET_PROPERTY:CommonLibSSE,INTERFACE_COMPILE_DEFINITIONS>\nIncludes=$<TARGET_PROPERTY:CommonLibSSE,INTERFACE_INCLUDE_DIRECTORIES>\nLinkLibraries=$<TARGET_PROPERTY:CommonLibSSE,INTERFACE_LINK_LIBRARIES>\n")
+    "Configuration=$<CONFIG>\nCommonLibImported=$<TARGET_PROPERTY:CommonLibSSE,IMPORTED>\nCommonLib=$<TARGET_FILE:CommonLibSSE>\nDefinitions=$<TARGET_PROPERTY:CommonLibSSE,INTERFACE_COMPILE_DEFINITIONS>\nIncludes=$<TARGET_PROPERTY:CommonLibSSE,INTERFACE_INCLUDE_DIRECTORIES>\nLinkLibraries=$<TARGET_PROPERTY:CommonLibSSE,INTERFACE_LINK_LIBRARIES>\n")

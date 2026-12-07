@@ -1,5 +1,33 @@
 # Build
 
+## SE/AE/VR source build
+
+For one DLL targeting SE, AE and VR, use the `ng-release` preset. This builds
+CommonLibSSE-NG from source with all three runtimes enabled; do not reuse the
+SE/AE-only archive from the original SDK build below.
+
+Use the pinned [CommonLibSSE-NG 12.1.0 source](https://github.com/alandtse/CommonLibSSE-NG/tree/8ffc2b74af015f837de53cc02b0cb470a15678e4)
+with its OpenVR submodule initialized. Open an x64 MSVC developer shell and set
+`VCPKG_ROOT` to your vcpkg checkout, then configure:
+
+```powershell
+$env:COMMONLIBSSE_SOURCE_DIR = "C:/src/CommonLibSSE-NG"
+cmake --preset ng-release
+cmake --build --preset ng-release
+```
+
+Output: `build/ng-release/TMS_NSFWSceneTilt.dll`. Matching dependencies use the
+`x64-windows-static-md` triplet and `/MD`. The original SDK presets remain
+available when `COMMONLIBSSE_SOURCE_DIR` is unset.
+
+VR requires SKSEVR and VR Address Library. Runtime admission and version checks
+accept Skyrim VR 1.4.15, including SKSEVR's revision-1 encoding. Scene, terrain,
+transform ownership, restoration and Stage API behavior are unchanged; this is
+runtime/build enablement, not a VRIK-specific scene implementation. VR in-game
+compatibility still needs validation.
+
+## Original SDK build
+
 Windows x64; MSVC 19.51.36256; Windows SDK 10.0.26100.0; CMake 3.24+; Ninja; C++23. Both Debug and Release use `/MD` and `_ITERATOR_DEBUG_LEVEL=0`.
 
 Set `TMS_MODERN_ROOT` to the existing SDK root. Required paths relative to that root:
