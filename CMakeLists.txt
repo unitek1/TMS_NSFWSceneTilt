@@ -37,6 +37,9 @@ add_library(${PROJECT_NAME} SHARED
     src/plugin.cpp
     src/Version.rc
     src/PCH.h
+    src/NSTVRCompatibility.h
+    src/NSTVRCallPatch.h
+    src/NSTVRViewWindow.inl
     src/NSTActorTiltInteropState.h
     src/NSTStageAPI.h
     src/NSTStageProtocolChecks.h

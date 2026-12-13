@@ -1,0 +1,125 @@
+
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+namespace RE {
+struct NiPoint3{float x=0,y=0,z=0;};
+struct NiMatrix3{float entry[3][3]{};};
+struct NiTransform{NiMatrix3 rotate;NiPoint3 translate;float scale=1;};
+}
+using P=RE::NiPoint3;using M=RE::NiMatrix3;using T=RE::NiTransform;
+P Add(P a,P b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
+P Sub(P a,P b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
+P Mul(P a,float f){return {a.x*f,a.y*f,a.z*f};}
+P Rotate(M a,P b){return {a.entry[0][0]*b.x+a.entry[0][1]*b.y+a.entry[0][2]*b.z,a.entry[1][0]*b.x+a.entry[1][1]*b.y+a.entry[1][2]*b.z,a.entry[2][0]*b.x+a.entry[2][1]*b.y+a.entry[2][2]*b.z};}
+M Multiply(M a,M b){M c;for(int i=0;i<3;i++)for(int j=0;j<3;j++)for(int k=0;k<3;k++)c.entry[i][j]+=a.entry[i][k]*b.entry[k][j];return c;}
+M Transpose3(M a){M b;for(int i=0;i<3;i++)for(int j=0;j<3;j++)b.entry[i][j]=a.entry[j][i];return b;}
+M Z(float a){return {{{std::cos(a),-std::sin(a),0},{std::sin(a),std::cos(a),0},{0,0,1}}};}
+M X(float a){return {{{1,0,0},{0,std::cos(a),-std::sin(a)},{0,std::sin(a),std::cos(a)}}};}
+float Dist(P a,P b){auto v=Sub(a,b);return std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);}
+void Check(bool b){if(!b)throw std::runtime_error("composition mismatch");}
+RE::NiTransform VRCompose(const RE::NiTransform& base,const RE::NiTransform& ancestor,
+                          const RE::NiMatrix3& tilt,const RE::NiPoint3& pivot,
+                          const RE::NiPoint3& clientOffset) {
+    auto next=base;
+    const auto inverse=Transpose3(ancestor.rotate);
+    const auto worldPosition=Add(ancestor.translate,Rotate(ancestor.rotate,Mul(base.translate,ancestor.scale)));
+    next.rotate=Multiply(inverse,Multiply(tilt,Multiply(ancestor.rotate,base.rotate)));
+    const auto tiltedPosition=Add(pivot,Rotate(tilt,Sub(worldPosition,pivot)));
+    next.translate=Add(Mul(Rotate(inverse,Sub(tiltedPosition,ancestor.translate)),1.f/ancestor.scale),clientOffset);
+    return next;
+}
+
+
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+#include <vector>
+namespace spdlog {template<class...T>void info(const char*,T&&...){}template<class...T>void warn(const char*,T&&...){} }
+namespace RE {
+template<class T>struct NiPointer {
+ T* p=nullptr;NiPointer()=default;NiPointer(T* q):p(q){}template<class U>NiPointer(const NiPointer<U>& q):p(q.get()){}
+ void reset(T* q){p=q;} T* get()const{return p;}T* operator->()const{return p;}explicit operator bool()const{return p!=nullptr;}
+ bool operator!=(std::nullptr_t)const{return p!=nullptr;}
+};
+struct NiUpdateData{enum class Flag:unsigned{};Flag flags{};};
+struct NiAVObject {
+ NiTransform previousWorld{Z(0),{},1};
+ void UpdateDownwardPass(NiUpdateData&,unsigned);
+ NiAVObject* parent=nullptr;NiTransform local{Z(0),{},1},world{Z(0),{},1};
+ std::vector<NiAVObject*> children;NiAVObject* head=nullptr;
+ NiAVObject* GetObjectByName(const char*){return head;}
+};
+struct VR_NODE_DATA{NiPointer<NiAVObject> HmdNode{},HeightOffsetNode{};};
+struct PlayerCharacter{VR_NODE_DATA nodes;static PlayerCharacter* GetSingleton(){static PlayerCharacter p;return &p;} VR_NODE_DATA* GetVRNodeData(){return &nodes;}};
+}
+constexpr unsigned kMaxHierarchyDepth=48,kPlayerID=20;
+std::atomic<std::uint64_t> activeStartEpoch=3;bool live=true,topology=true;
+struct LocalState{RE::NiPointer<RE::NiAVObject> actor3D{},npcParent{};} state;
+bool VRPlayerStageLive(){return live;}
+bool NpcTopologyUnchanged(const LocalState&){return topology;}
+LocalState* StageActor(unsigned){return &state;}
+float Distance(P a,P b){return Dist(a,b);}
+bool Finite(P p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);}
+bool Finite(M m){for(auto& row:m.entry)for(float v:row)if(!std::isfinite(v))return false;return true;}
+unsigned long long tick=10000;auto GetTickCount64(){return ++tick;}
+namespace NSTVR {struct Vrik {double mode=1,position=2;double getSettingDouble(const char* s){return std::strcmp(s,"lockHmdToBody")==0?mode:position;}} api;Vrik* API(){return &api;}}
+struct{bool sample=true;}vrEyeProbe;
+bool forceBadRefresh=false;
+void RefreshOnce(RE::NiAVObject* n){
+ if(forceBadRefresh)return;
+ if(n->parent){const auto& a=n->parent->world;n->world={Multiply(a.rotate,n->local.rotate),Add(a.translate,Rotate(a.rotate,Mul(n->local.translate,a.scale))),a.scale*n->local.scale};}
+ else n->world=n->local;
+ for(auto* c:n->children)RefreshOnce(c);
+}
+void Link(RE::NiAVObject& p,RE::NiAVObject& c){c.parent=&p;p.children.push_back(&c);}
+
+float RotationError(M a,M b){float e=0;for(int i=0;i<3;++i)for(int j=0;j<3;++j)e=std::max(e,std::fabs(a.entry[i][j]-b.entry[i][j]));return e;}
+std::recursive_mutex stageGraphMutex;std::atomic<bool> activeSession=true;std::uint64_t stageRevision=1;
+void RE::NiAVObject::UpdateDownwardPass(RE::NiUpdateData& d,unsigned){
+ Check(static_cast<unsigned>(d.flags)==0x2002);
+ previousWorld=world;
+ if(parent){const auto& a=parent->world;world={Multiply(a.rotate,local.rotate),Add(a.translate,Rotate(a.rotate,Mul(local.translate,a.scale))),a.scale*local.scale};}
+ else world=local;
+ for(auto* child:children)child->UpdateDownwardPass(d,0);
+}
+
+// @NST_VIEW_WINDOW_IMPLEMENTATION@
+RE::NiAVObject root,offset,hmd,body;
+P baseline{2,3,4};unsigned calls=0;bool invalidate=false;
+void Game(RE::PlayerCharacter*){
+ ++calls;
+ Check(Dist(offset.local.translate,baseline)<0.0001f);
+ Check(Dist(hmd.previousWorld.translate,hmd.world.translate)<0.0001f);
+ body.world={Z(0.4f),{4,8,-3},0.81f};const auto before=body.world;
+ body.world.rotate=Multiply(X(0.2f),before.rotate);body.world.translate=Add(before.translate,P{1,2,3});
+ VRViewWindow::Record(&body,before,body.world,3);
+ if(invalidate)++stageRevision;
+}
+int main(){
+ Link(root,offset);Link(offset,hmd);auto* p=RE::PlayerCharacter::GetSingleton();
+ p->nodes.HeightOffsetNode=&offset;p->nodes.HmdNode=&hmd;state.npcParent=&body;
+ VRViewWindow::original=Game;
+ for(float yaw:{0.f,0.8f,2.9f})for(float scale:{0.8f,1.f,1.2f}){
+  root.local={Z(yaw),{12,-7,5},scale};offset.local.translate=baseline;hmd.local.translate={0,0,20};RefreshOnce(&root);hmd.previousWorld=hmd.world;
+  for(int i=0;i<10000;++i){VRViewWindow::Run(p);Check(bool(VRViewWindow::owned.node));Check(VRViewWindow::current==nullptr);}
+  VRViewWindow::Release(true);Check(!VRViewWindow::owned.node);Check(Dist(offset.local.translate,baseline)<0.0001f);
+ }
+ Check(calls==90000 && VRViewWindow::applied==90000 && VRViewWindow::rejected==0);
+ // Per-axis ownership must preserve a newer foreign X value.
+ VRViewWindow::Run(p);offset.local.translate.x+=8;const float foreign=offset.local.translate.x;
+ VRViewWindow::Release(true);Check(offset.local.translate.x==foreign);Check(offset.local.translate.y==baseline.y);Check(VRViewWindow::conflicts==1);
+ offset.local.translate=baseline;RefreshOnce(&root);hmd.previousWorld=hmd.world;
+ // Mid-pass stage change and free camera must prevent reapplication.
+ invalidate=true;VRViewWindow::Run(p);Check(!VRViewWindow::owned.node);invalidate=false;
+ NSTVR::api.mode=0;VRViewWindow::Run(p);Check(!VRViewWindow::owned.node);NSTVR::api.mode=1;
+ // Scene invalidation during the native pass prevents a stale post-pass write.
+ invalidate=false;
+ const auto game=VRViewWindow::original;
+ VRViewWindow::original=+[](RE::PlayerCharacter* p){Game(p);ReleaseVRViewForScene();};
+ VRViewWindow::Run(p);Check(!VRViewWindow::owned.node);VRViewWindow::original=game;
+ // Load discard must never write to an old graph.
+ VRViewWindow::Run(p);const auto written=offset.local.translate;ReleaseVRViewOnLoad(false);Check(Dist(offset.local.translate,written)==0);Check(!VRViewWindow::owned.node);
+ std::cout<<"PASS actual window code: 90000 heading/scale frames, original once, no accumulation, neutral previous-world before engine, foreign-axis preservation, stage/free-camera guard and load discard\n";
+}

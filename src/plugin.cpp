@@ -6,6 +6,7 @@
 #include "NSTSyncRecoveryPolicy.h"
 #include "NSTStageAPI.h"
 #include "PCH.h"
+#include "NSTVRCompatibility.h"
 #include "PluginInfo.h"
 #include "SKSEMenuFramework.h"
 #include "OStimLegacyThreadAPI.h"
@@ -42,6 +43,11 @@
 
 namespace {
 std::recursive_mutex stageGraphMutex;
+void InstallVRPostUpdate(const char* phase);
+void ReleaseVRViewOnLoad(bool beforeLoad);
+void ReleaseVRViewForScene();
+namespace VRViewWindow {void Install();}
+inline bool vrPostUpdateInstalled=false;
 std::uint64_t stageRevision=1;
 constexpr const char* kSkeletonRoot = "NPC Root [Root]";
 constexpr std::uint32_t kMaxHierarchyDepth = 48;
@@ -781,6 +787,12 @@ LocalPlan PlanNPCParent(const Candidate& c, const RE::NiMatrix3& commonWorld,
 
 bool ApplyOneLocal(const Candidate& c, const LocalPlan& plan, LocalState& result) {
     if (!c.valid || !plan.valid || result.valid) return false;
+    if (REL::Module::IsVR() && c.id==kPlayerID) {
+        if (!vrPostUpdateInstalled) InstallVRPostUpdate("PlayerApplyAttempt");
+    }
+    if (REL::Module::IsVR() && c.id==kPlayerID && !vrPostUpdateInstalled) {
+        return false;
+    }
     auto* carrier=c.parent;
     auto* ancestor=carrier ? carrier->parent : nullptr;
     if (!ancestor || ChildIndex(ancestor,carrier)==kNoChild) return false;
@@ -843,6 +855,7 @@ void AuditLocalPair(const char* phase) {
 }
 
 bool RestoreOneLocal(LocalState& s, const char* reason) {
+    if(s.actorID==kPlayerID) ReleaseVRViewForScene();
     if (!s.valid) return true;
     if (!CurrentActor3D(s) || !NpcTopologyUnchanged(s)) {
         spdlog::warn("[LocalRestore] SKIP actor={:08X} reason={} status=ACTOR3D_OR_TOPOLOGY_CHANGED restored=false discarded=true sessionStateCleaned=true",s.actorID,reason);
@@ -2014,6 +2027,7 @@ SyncCarrierState ReadCarrierState(const LocalState& s) {
     if (IsBaseReset(now,s.before)) return SyncCarrierState::kBaseReset;
     return SyncCarrierState::kOther;
 }
+
 void LogRecoveryPolicy(const char* scope,const char* classification,const char* reason,
                        const NSTSyncRecoveryPolicy& policy) {
     spdlog::debug("[SyncRecovery] scope={} class={} reason={} normalUpdates={} guardedUpdates={} abnormalUsed={} abnormalFailures={} windowAttempts={}/{} windowMs={} rapidIntervalMs={} revision={}",
@@ -2887,8 +2901,13 @@ void ResetOnLoad() {
 }
 void OnMessage(SKSE::MessagingInterface::Message* message) {
     if (!message) return;
+    if (message->type==SKSE::MessagingInterface::kPostPostLoad) {
+        VRViewWindow::Install();
+        InstallVRPostUpdate("PostPostLoad");
+    }
     if (message->type==SKSE::MessagingInterface::kPostLoad) ConnectOStimNativeAPI("kPostLoad");
     if (message->type==SKSE::MessagingInterface::kDataLoaded) {
+        InstallVRPostUpdate("DataLoaded");
         if (!nativeAPIReady.load()) ConnectOStimNativeAPI("kDataLoaded");
         InstallEventSink();
         if (!menuRegistered) {
@@ -2902,7 +2921,12 @@ void OnMessage(SKSE::MessagingInterface::Message* message) {
     }
     if (message->type==SKSE::MessagingInterface::kPreLoadGame ||
         message->type==SKSE::MessagingInterface::kNewGame ||
-        message->type==SKSE::MessagingInterface::kPostLoadGame) ResetOnLoad();
+        message->type==SKSE::MessagingInterface::kPostLoadGame) {
+        ReleaseVRViewOnLoad(message->type==SKSE::MessagingInterface::kPreLoadGame);
+        ResetOnLoad();
+        if (message->type==SKSE::MessagingInterface::kPostLoadGame ||
+            message->type==SKSE::MessagingInterface::kNewGame) InstallVRPostUpdate("AfterLoadReset");
+    }
 }
 }
 
@@ -2916,6 +2940,105 @@ LocalState* StageActor(std::uint32_t id) {
     return nullptr;
 }
 }
+namespace {
+using VRUpdateCallback=void(*)();
+VRUpdateCallback vrUpdateOriginal=nullptr;
+
+bool VRPlayerStageLive() {
+    return pairApplied.load() && !syncFailClosed && !multiFailClosed && !soloFailClosed &&
+        !graphAuditOnly.load() && eventEpoch.load()==activeStartEpoch.load() && activeSession.load();
+}
+
+// Compose from the current VRIK baseline, never from last frame's tilted output.
+RE::NiTransform VRCompose(const RE::NiTransform& base,const RE::NiTransform& ancestor,
+                          const RE::NiMatrix3& tilt,const RE::NiPoint3& pivot,
+                          const RE::NiPoint3& clientOffset) {
+    auto next=base;
+    const auto inverse=Transpose3(ancestor.rotate);
+    const auto worldPosition=Add(ancestor.translate,Rotate(ancestor.rotate,Mul(base.translate,ancestor.scale)));
+    next.rotate=Multiply(inverse,Multiply(tilt,Multiply(ancestor.rotate,base.rotate)));
+    const auto tiltedPosition=Add(pivot,Rotate(tilt,Sub(worldPosition,pivot)));
+    next.translate=Add(Mul(Rotate(inverse,Sub(tiltedPosition,ancestor.translate)),1.f/ancestor.scale),clientOffset);
+    return next;
+}
+
+#include "NSTVRViewWindow.inl"
+
+void VRPostUpdate() {
+    // Never wait from VRIK's callback for a main-thread scene operation. In the
+    // busy case VRIK still runs exactly once, but NST does not touch the graph.
+    std::unique_lock<std::recursive_mutex> lock(stageGraphMutex,std::try_to_lock);
+    if (!lock.owns_lock()) { vrUpdateOriginal(); return; }
+    auto* s=StageActor(kPlayerID);
+    const auto epoch=activeStartEpoch.load();
+    const bool live=s && VRPlayerStageLive() && NpcTopologyUnchanged(*s);
+    if (live) {
+        auto& local=s->npcParent->local;
+        bool changed=false;
+        if (RotationError(local.rotate,s->applied.rotate)<=0.01f) {local.rotate=s->before.rotate;changed=true;}
+        if (Distance(local.translate,s->applied.translate)<=0.10f) {local.translate=s->before.translate;changed=true;}
+        if (changed) RefreshOnce(s->npcParent.get());
+    }
+    vrUpdateOriginal();
+    s=StageActor(kPlayerID);
+    if (live && s && activeStartEpoch.load()==epoch && VRPlayerStageLive() && NpcTopologyUnchanged(*s)) {
+        auto* node=s->npcParent.get();
+        const auto base=node->local;
+        const auto ancestor=s->carrierParent->world;
+        const auto& q=soloApplied.load()?soloWorldTilt:(multiActiveCount.load()>=3?multiWorldTilt:syncSharedWorldRotation);
+        const auto& pivot=soloApplied.load()?soloPivot:(multiActiveCount.load()>=3?multiPivot:syncSharedPivot);
+        if (Finite(base.rotate) && Finite(base.translate) && Finite(ancestor.rotate) && Finite(ancestor.translate) &&
+            std::isfinite(base.scale) && std::isfinite(ancestor.scale) && std::fabs(ancestor.scale)>0.01f) {
+            const auto bodyBefore=node->world;
+            const auto next=VRCompose(base,ancestor,q,pivot,s->clientOwner?s->clientOffset:RE::NiPoint3{});
+            if (Finite(next.rotate) && Finite(next.translate) && Distance(next.translate,base.translate)<=kMaxLocalMove) {
+                s->before=base;
+                s->applied=next;
+                s->clientBase=Sub(next.translate,s->clientOwner?s->clientOffset:RE::NiPoint3{});
+                node->local.rotate=next.rotate;
+                node->local.translate=next.translate;
+                RefreshOnce(node);
+                VRViewWindow::Record(node,bodyBefore,node->world,epoch);
+                s->carrierWorldAfter=node->world.rotate;
+                s->actorWorldAfter=s->actor3D->world.rotate;
+            }
+        }
+    }
+}
+
+void InstallVRPostUpdate(const char* phase) {
+    if (vrPostUpdateInstalled || !REL::Module::IsVR()) return;
+    const auto warn=[&](const char* reason) {
+        static bool warned=false;
+        if(!warned && std::strcmp(phase,"PlayerApplyAttempt")==0) {
+            warned=true;spdlog::warn("[VR] Player terrain tilt unavailable: {}",reason);
+        }
+    };
+    const auto module=GetModuleHandleW(L"VRIK.dll");
+    if (!module || !NSTVR::ExactVrik(module)) {
+        warn("VRIK identity mismatch or absent");return;
+    }
+    const auto base=reinterpret_cast<std::uintptr_t>(module);
+    // The verified void updateBody() callback tail-calls VrikBody::update().
+    // Its private .data dispatch slot is read at RVA2C5D0. No game trampoline.
+    const auto slot=base+0x10f260;
+    const auto expected=reinterpret_cast<void*>(base+0x4900);
+    void* current=nullptr;SIZE_T n=0;
+    if (!ReadProcessMemory(GetCurrentProcess(),reinterpret_cast<void*>(slot),&current,sizeof(current),&n) || n!=sizeof(current) || current!=expected) {
+        warn("VRIK body callback is not original");return;
+    }
+    MEMORY_BASIC_INFORMATION info{};
+    if (!VirtualQuery(reinterpret_cast<void*>(slot),&info,sizeof(info)) || info.State!=MEM_COMMIT ||
+        (info.Protect&PAGE_GUARD) || !(info.Protect&(PAGE_READWRITE|PAGE_WRITECOPY|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) {
+        warn("VRIK body callback is not writable");return;
+    }
+    vrUpdateOriginal=reinterpret_cast<VRUpdateCallback>(expected);
+    // .data slot is naturally aligned and writable; atomically preserve a racing replacement.
+    const auto previous=InterlockedCompareExchangePointer(reinterpret_cast<void* volatile*>(slot),reinterpret_cast<void*>(VRPostUpdate),expected);
+    vrPostUpdateInstalled=previous==expected;
+}
+}
+
 extern "C" __declspec(dllexport) std::uint32_t NST_QueryStage(std::uint32_t id,NSTStage* out) noexcept {
     std::scoped_lock lock(stageGraphMutex);
     if (!NSTStageValidQueryBuffer(out)) return 0;
@@ -3027,7 +3150,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* skse) {
     spdlog::flush_on(spdlog::level::warn);
     spdlog::flush_every(std::chrono::seconds(2));
     const auto ver=REL::Module::get().version();
-    spdlog::info("TMS NSFW Scene Tilt v{} | Skyrim {} | SKSE {} | NG=12.1.0 | Logging {}",
+    spdlog::info("TMS NSFW Scene Tilt v{} | VR build=4.0.1-vr.25 | Skyrim {} | SKSE {} | NG=12.1.0 | Logging {}",
         TMS::PluginInfo::kVersion.string(), ver.string(),
         REL::Version::unpack(skse->SKSEVersion()).string(), LogLevelName(configuredLogLevel.load()));
     if (ver != NormalizedRuntimeVersion(skse) || (!REL::Module::IsSE() && !REL::Module::IsAE() && !REL::Module::IsVR())) {
