@@ -36,7 +36,6 @@ inline bool PatchCall(std::uintptr_t base,unsigned rva,const unsigned char (&exp
         if(VirtualProtect(site,5,PAGE_EXECUTE_READWRITE,&rollbackOld)) {
             std::memcpy(site,expected,5);FlushInstructionCache(GetCurrentProcess(),site,5);VirtualProtect(site,5,old,&ignored);
         }
-        // Keep relay valid even if an instruction was fetched before rollback.
         spdlog::error("[VR] callsite=+{:X} installation failed rollback requested flush={} protection={}",rva,flushed,protectedAgain);return false;
     }
     spdlog::debug("[VR] callsite=+{:X} installed=true chainedOriginal=true noSKSETrampoline=true",rva);return true;

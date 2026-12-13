@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// This scope wraps the game's player VR pass, before its first node update.
-// It does not replace VRIK's private camera callback or change tracking poses.
 namespace VRViewWindow {
 struct Request {
     RE::NiPointer<RE::NiAVObject> body;
@@ -30,12 +28,9 @@ bool Contains(RE::NiAVObject* parent,RE::NiAVObject* node) {
 }
 void Refresh(RE::NiAVObject* node,bool neutralizeHistory=false) {
     RE::NiUpdateData data{};
-    // VR CA7000: bit 1 forces the previous-world snapshot even in the same frame.
-    // Bit 13 disables collision updates; bit 0 (controllers) deliberately stays off.
+    // Force previous-world refresh without controller or collision updates.
     data.flags=static_cast<RE::NiUpdateData::Flag>(0x2002);
     node->UpdateDownwardPass(data,0);
-    // First pass removes our position from current world; second makes previous
-    // world neutral too. Both use the engine's normal transform propagation.
     if(neutralizeHistory)node->UpdateDownwardPass(data,0);
 }
 void Release(bool allowWrite) {
@@ -110,7 +105,6 @@ void Run(RE::PlayerCharacter* player) {
     }
     Request request;request.invalidation=invalidation.load();
     struct Scope {Scope(Request& r){current=&r;}~Scope(){current=nullptr;}} scope(request);
-    // Do not hold an NST lock while the outer engine/HIGGS pass runs.
     original(player);
     std::unique_lock<std::recursive_mutex> lock(stageGraphMutex,std::try_to_lock);
     if(!lock.owns_lock()){++busy;return;}
@@ -137,7 +131,5 @@ void ReleaseVRViewOnLoad(bool beforeLoad) {
     VRViewWindow::Release(beforeLoad);
 }
 void ReleaseVRViewForScene() {
-    // Scene callbacks do not race the engine's offset writes on another thread.
-    // The next player pass releases ownership before doing any native work.
     VRViewWindow::invalidation.fetch_add(1);
 }

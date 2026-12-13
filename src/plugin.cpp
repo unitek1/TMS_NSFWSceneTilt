@@ -2949,7 +2949,6 @@ bool VRPlayerStageLive() {
         !graphAuditOnly.load() && eventEpoch.load()==activeStartEpoch.load() && activeSession.load();
 }
 
-// Compose from the current VRIK baseline, never from last frame's tilted output.
 RE::NiTransform VRCompose(const RE::NiTransform& base,const RE::NiTransform& ancestor,
                           const RE::NiMatrix3& tilt,const RE::NiPoint3& pivot,
                           const RE::NiPoint3& clientOffset) {
@@ -2965,8 +2964,6 @@ RE::NiTransform VRCompose(const RE::NiTransform& base,const RE::NiTransform& anc
 #include "NSTVRViewWindow.inl"
 
 void VRPostUpdate() {
-    // Never wait from VRIK's callback for a main-thread scene operation. In the
-    // busy case VRIK still runs exactly once, but NST does not touch the graph.
     std::unique_lock<std::recursive_mutex> lock(stageGraphMutex,std::try_to_lock);
     if (!lock.owns_lock()) { vrUpdateOriginal(); return; }
     auto* s=StageActor(kPlayerID);
@@ -3019,8 +3016,6 @@ void InstallVRPostUpdate(const char* phase) {
         warn("VRIK identity mismatch or absent");return;
     }
     const auto base=reinterpret_cast<std::uintptr_t>(module);
-    // The verified void updateBody() callback tail-calls VrikBody::update().
-    // Its private .data dispatch slot is read at RVA2C5D0. No game trampoline.
     const auto slot=base+0x10f260;
     const auto expected=reinterpret_cast<void*>(base+0x4900);
     void* current=nullptr;SIZE_T n=0;
@@ -3033,7 +3028,6 @@ void InstallVRPostUpdate(const char* phase) {
         warn("VRIK body callback is not writable");return;
     }
     vrUpdateOriginal=reinterpret_cast<VRUpdateCallback>(expected);
-    // .data slot is naturally aligned and writable; atomically preserve a racing replacement.
     const auto previous=InterlockedCompareExchangePointer(reinterpret_cast<void* volatile*>(slot),reinterpret_cast<void*>(VRPostUpdate),expected);
     vrPostUpdateInstalled=previous==expected;
 }
